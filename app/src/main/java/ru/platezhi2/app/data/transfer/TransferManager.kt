@@ -146,7 +146,11 @@ class TransferManager(
         }
         val remotePrepared = remote.cards.map { withImageFile(it) }
 
-        val merged = CardMerger.merge(local, remotePrepared)
+        // Копии прежних версий записаны без uid: присваиваем их до слияния,
+        // иначе карточка попадёт в результат, но не сохранится.
+        val remoteWithUids = CardMerger.assignUids(local, remotePrepared)
+
+        val merged = CardMerger.merge(local, remoteWithUids)
         applyMerged(merged.cards)
         // Конфликты покажем отдельным экраном: пользователь выберет вариант сам.
         conflicts.write(
@@ -155,26 +159,34 @@ class TransferManager(
             }
         )
         // Журнал: видно, что данные пришли с другого устройства.
-        if (remotePrepared.isNotEmpty()) {
+        if (remoteWithUids.isNotEmpty()) {
             changeLog.append(
                 action = ChangeEntry.Action.MERGED,
                 title = "Слияние с другим устройством",
-                detail = "карточек: ${remotePrepared.size}, конфликтов: ${merged.conflicts.size}",
+                detail = "карточек: ${remoteWithUids.size}, конфликтов: ${merged.conflicts.size}",
                 deviceName = deviceId.name(),
             )
         }
-        ImportResult(remotePrepared.size, merged.conflicts.size)
+        ImportResult(remoteWithUids.size, merged.conflicts.size)
     }
 
     /** Применяет слитый список записей к базе, сохраняя устойчивые uid и время. */
     private suspend fun applyMerged(merged: List<CardJson.CardWithPayments>) {
         val now = System.currentTimeMillis()
         val byUid = repo.getAllCards().associateBy { it.uid }
-        val mergedUids = merged.mapNotNull { it.card.uid.takeIf { uid -> uid.isNotBlank() } }.toSet()
+        // Записи без uid до сюда доходить не должны (assignUids), но на всякий
+        // случай выдаём uid: лучше сохранить, чем молча потерять карточку.
+        val prepared = merged.map { record ->
+            if (record.card.uid.isBlank()) {
+                record.copy(card = record.card.copy(uid = CardMerger.newUid()))
+            } else {
+                record
+            }
+        }
+        val mergedUids = prepared.map { it.card.uid }.toSet()
 
-        merged.forEach { record ->
+        prepared.forEach { record ->
             val card = record.card
-            if (card.uid.isBlank()) return@forEach
             val existing = byUid[card.uid]
             val toSave = card.copy(
                 id = existing?.id ?: 0L,

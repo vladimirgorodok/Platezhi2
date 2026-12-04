@@ -248,6 +248,14 @@ class CloudSyncCoordinator(
         }
         if (newest == current.cloudLastFileName) {
             // Данные не менялись, но архив значков мог обновиться отдельно.
+            //
+            // Исключение: локально платежей нет, а в облаке они есть. Так бывает,
+            // если прежняя загрузка не сохранилась (например, копия была записана
+            // старой версией приложения без uid). Тогда повторяем загрузку.
+            if (repo.getCards().isEmpty()) {
+                attempt { pullInternal() }.onFailure { reportFailure(it) }
+                return
+            }
             restoreIconsIfChanged(current)
             return
         }

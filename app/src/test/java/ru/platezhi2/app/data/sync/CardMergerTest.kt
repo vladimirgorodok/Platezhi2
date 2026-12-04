@@ -160,4 +160,37 @@ class CardMergerTest {
 
         assertEquals(2, merged.cards.size)
     }
+
+    @Test
+    fun `старой копии без uid выдаются uid и она не теряется`() {
+        // Именно этот случай: копия, записанная версией 1.17, приходит без uid.
+        val legacy = listOf(
+            record(card(uid = "", title = "Интернет", updatedAt = 0L)),
+            record(card(uid = "", title = "Связь", amountMinor = 1_000L, updatedAt = 0L)),
+        )
+
+        val withUids = CardMerger.assignUids(local = emptyList(), remote = legacy)
+
+        assertEquals(2, withUids.size)
+        val uids = withUids.map { it.card.uid }
+        assertTrue(uids.all { it.isNotBlank() })
+        assertEquals(2, uids.toSet().size)
+
+        // И после слияния такие карточки остаются в результате.
+        val merged = CardMerger.merge(local = emptyList(), remote = withUids)
+        assertEquals(2, merged.cards.size)
+        assertTrue(merged.cards.all { it.card.uid.isNotBlank() })
+    }
+
+    @Test
+    fun `старая копия не размножает карточку, которая уже есть локально`() {
+        val local = record(card(uid = "a1", title = "Интернет", updatedAt = 5_000L))
+        val legacy = record(card(uid = "", title = "интернет", updatedAt = 0L))
+
+        val withUids = CardMerger.assignUids(listOf(local), listOf(legacy))
+        val merged = CardMerger.merge(listOf(local), withUids)
+
+        assertEquals(1, merged.cards.size)
+        assertEquals("a1", merged.cards.first().card.uid)
+    }
 }

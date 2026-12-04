@@ -3,6 +3,7 @@ package ru.platezhi2.app.data.sync
 import ru.platezhi2.app.data.model.Card
 import ru.platezhi2.app.data.model.Payment
 import ru.platezhi2.app.data.transfer.CardJson
+import java.util.UUID
 
 /**
  * Слияние данных двух устройств.
@@ -10,8 +11,13 @@ import ru.platezhi2.app.data.transfer.CardJson
  * Прежняя синхронизация просто заменяла всё целиком: правка на телефоне
  * пропадала после загрузки с планшета. Здесь по каждой записи побеждает та,
  * что изменена позже; удаления переносятся «надгробьями», поэтому не воскресают
- * из копии другого устройства. Устойчивый [Card.uid] — ключ слияния: локальный
- * id меняется при импорте и для этого не годится.
+ * из копии другого устройства.
+ *
+ * Ключ слияния — устойчивый [Card.uid]. У копий, записанных прежними версиями
+ * приложения (формат без uid), его нет: таким карточкам uid присваивается
+ * перед слиянием по совпадению названия, суммы и числа месяца
+ * ([assignUids]). Иначе загруженная из облака карточка попадала бы в слияние,
+ * но не сохранялась — снаружи это выглядело как «загружено 15, а списка нет».
  */
 object CardMerger {
 
@@ -28,6 +34,49 @@ object CardMerger {
         val local: CardJson.CardWithPayments,
         val remote: CardJson.CardWithPayments,
     )
+
+    /**
+     * Ключ сопоставления карточек без uid.
+     *
+     * Используется и как запасной ключ слияния, и при присвоении uid старым
+     * копиям. Название приводится к нижнему регистру, лишние пробелы убираются.
+     */
+    fun fallbackKey(card: Card): String = buildString {
+        append(card.title.trim().lowercase().replace(Regex("\\s+"), " ")).append('|')
+        append(card.amountMinor).append('|')
+        append(card.dueDay).append('|')
+        append(card.dueMonth)
+    }
+
+    /**
+     * Присваивает устойчивые uid карточкам из старой копии.
+     *
+     * Если такая же карточка уже есть локально — берём её uid, чтобы записи
+     * слились, а не размножились. Если карточки нет — выдаём новый uid, один
+     * на все одинаковые записи внутри копии.
+     */
+    fun assignUids(
+        local: List<CardJson.CardWithPayments>,
+        remote: List<CardJson.CardWithPayments>,
+    ): List<CardJson.CardWithPayments> {
+        // Карточки без uid тоже участвуют: их собственный uid присвоим ниже.
+        val byFallback = HashMap<String, String>()
+        local.forEach { record ->
+            if (record.card.uid.isNotBlank()) {
+                byFallback.putIfAbsent(fallbackKey(record.card), record.card.uid)
+            }
+        }
+        return remote.map { record ->
+            val card = record.card
+            if (card.uid.isNotBlank()) {
+                record
+            } else {
+                val key = fallbackKey(card)
+                val uid = byFallback.getOrPut(key) { newUid() }
+                record.copy(card = card.copy(uid = uid))
+            }
+        }
+    }
 
     /**
      * Сливает локальный и удалённый списки записей.
@@ -124,7 +173,8 @@ object CardMerger {
     private fun mergeKey(record: CardJson.CardWithPayments): String {
         val uid = record.card.uid
         if (uid.isNotBlank()) return "uid:$uid"
-        val card = record.card
-        return "card:${card.title.trim().lowercase()}|${card.amountMinor}|${card.dueDay}|${card.dueMonth}"
+        return "card:${fallbackKey(record.card)}"
     }
+
+    fun newUid(): String = UUID.randomUUID().toString().replace("-", "").take(16)
 }
