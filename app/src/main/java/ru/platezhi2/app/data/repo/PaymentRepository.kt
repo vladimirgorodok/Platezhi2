@@ -46,6 +46,11 @@ class PaymentRepository(
         _changes.tryEmit(Unit)
     }
 
+    /** Сообщает об изменении данных извне (слияние, разрешение конфликтов). */
+    fun markChanged() {
+        notifyChanged()
+    }
+
     // ---- Карточки ----
 
     fun observeCards(): Flow<List<Card>> =

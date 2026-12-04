@@ -53,6 +53,8 @@ class ConflictsViewModel(private val container: AppContainer) : ViewModel() {
             val remaining = current.filterNot { it.uid == uid }
             container.conflictStore.write(remaining)
             _conflicts.value = remaining
+            // Выбор должен уехать на другое устройство при следующем обмене.
+            container.paymentRepository.markChanged()
         }
     }
 }

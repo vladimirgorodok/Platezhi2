@@ -206,6 +206,11 @@ class TransferManager(
         byUid.values
             .filter { it.uid.isNotBlank() && it.uid !in mergedUids && !it.deleted }
             .forEach { repo.deleteCard(it) }
+
+        // upsert намеренно не шлёт событие (чтобы не зациклить синхронизацию),
+        // поэтому об изменении сообщаем здесь: иначе баннер конфликтов и очередь
+        // выгрузки не узнали бы о слиянии.
+        repo.markChanged()
     }
 
     private fun periodKey(payment: Payment): String = "p:${payment.periodEpochDay}"
