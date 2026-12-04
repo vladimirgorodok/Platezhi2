@@ -163,7 +163,10 @@ fun PaymentEditScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OutlinedButton(onClick = { pickImage.launch("image/*") }) {
+                        OutlinedButton(
+                            onClick = viewModel::fetchBrandLogo,
+                            enabled = !state.iconBusy,
+                        ) {
                             if (state.iconBusy) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.width(8.dp))
@@ -175,7 +178,13 @@ fun PaymentEditScreen(
                                 )
                                 Spacer(Modifier.width(6.dp))
                             }
-                            Text("Вставить из файла")
+                            Text("Логотип")
+                        }
+                        OutlinedButton(
+                            onClick = { pickImage.launch("image/*") },
+                            enabled = !state.iconBusy,
+                        ) {
+                            Text("Из файла")
                         }
                         if (state.imagePath != null) {
                             TextButton(onClick = { viewModel.clearImage() }) { Text("Убрать") }

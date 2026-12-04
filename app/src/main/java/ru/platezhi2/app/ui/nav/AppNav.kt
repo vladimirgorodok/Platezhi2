@@ -7,6 +7,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import ru.platezhi2.app.core.AppContainer
+import ru.platezhi2.app.ui.changes.ChangeLogScreen
+import ru.platezhi2.app.ui.conflicts.ConflictsScreen
 import ru.platezhi2.app.ui.data.CloudFolderScreen
 import ru.platezhi2.app.ui.data.DataScreen
 import ru.platezhi2.app.ui.edit.PaymentEditScreen
@@ -19,8 +21,9 @@ object Routes {
     const val DATA = "data"
     const val SETTINGS = "settings"
     const val CLOUD_FOLDER = "cloud_folder"
+    const val CHANGES = "changes"
+    const val CONFLICTS = "conflicts"
     const val ARG_ID = "id"
-
     fun edit(id: Long): String = "$EDIT/$id"
     val editPattern: String = "$EDIT/{$ARG_ID}"
 }
@@ -36,6 +39,7 @@ fun AppNavHost(container: AppContainer) {
                 onEditPayment = { id -> navController.navigate(Routes.edit(id)) },
                 onOpenData = { navController.navigate(Routes.DATA) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                onOpenConflicts = { navController.navigate(Routes.CONFLICTS) },
             )
         }
 
@@ -58,7 +62,18 @@ fun AppNavHost(container: AppContainer) {
         }
 
         composable(Routes.SETTINGS) {
-            SettingsScreen(onBack = { navController.popBackStack() })
+            SettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenHistory = { navController.navigate(Routes.CHANGES) },
+            )
+        }
+
+        composable(Routes.CHANGES) {
+            ChangeLogScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.CONFLICTS) {
+            ConflictsScreen(onBack = { navController.popBackStack() })
         }
     }
 }

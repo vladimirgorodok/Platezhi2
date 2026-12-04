@@ -26,6 +26,9 @@ internal object CardKeys {
      * Полный ключ. Используется при полной замене данных: отбрасываем только
      * полностью одинаковые карточки, чтобы не потерять разные платежи
      * с похожими названиями.
+     *
+     * Устойчивый [Card.uid] сюда намеренно не входит: для старых файлов без uid
+     * это запасной ключ, а для новых слияние идёт по uid ([CardMerger]).
      */
     fun full(imported: ImportParser.ParsedCard): String = buildString {
         val card = imported.card

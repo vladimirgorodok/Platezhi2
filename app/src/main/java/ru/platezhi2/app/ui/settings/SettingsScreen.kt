@@ -64,6 +64,7 @@ import ru.platezhi2.app.ui.adapt.contentSidePadding
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenHistory: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     val settings by viewModel.settings.collectAsState()
@@ -162,6 +163,14 @@ fun SettingsScreen(
                     onValueChange = { viewModel.setBackdropTransparency(it.roundToInt()) },
                     valueRange = 40f..100f,
                 )
+                Spacer(Modifier.height(6.dp))
+                SwitchRow(
+                    title = "Чёрный фон (AMOLED)",
+                    subtitle = "Чистый чёрный в тёмной теме — экономит заряд",
+                    icon = Icons.Filled.DarkMode,
+                    checked = settings.amoled,
+                    onCheckedChange = viewModel::setAmoled,
+                )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     Spacer(Modifier.height(6.dp))
                     SwitchRow(
@@ -205,6 +214,10 @@ fun SettingsScreen(
             }
 
             SettingsCard(title = "О приложении", icon = Icons.Filled.Palette) {
+                TextButton(onClick = onOpenHistory) {
+                    Text("История изменений")
+                }
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = "Платежи 2.0",
                     style = MaterialTheme.typography.titleMedium,

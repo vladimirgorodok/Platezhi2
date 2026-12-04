@@ -38,6 +38,8 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val themeStyle: ThemeStyle = ThemeStyle.CLASSIC,
     val dynamicColor: Boolean = false,
+    /** AMOLED: в тёмной теме фон полностью чёрный. */
+    val amoled: Boolean = false,
     val defaultReminderDaysBefore: Int = 1,
     /** Прозрачность иконки-подложки в строке платежа, проценты (90 — почти не видно). */
     val backdropTransparency: Int = 90,
@@ -72,6 +74,7 @@ class SettingsRepository(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_STYLE = stringPreferencesKey("theme_style")
         val DYNAMIC = booleanPreferencesKey("dynamic_color")
+        val AMOLED = booleanPreferencesKey("amoled")
         val REMINDER_DAYS = intPreferencesKey("reminder_days")
         val BACKDROP = intPreferencesKey("backdrop_transparency")
 
@@ -91,6 +94,7 @@ class SettingsRepository(private val context: Context) {
             themeMode = ThemeMode.fromKey(p[Keys.THEME_MODE]),
             themeStyle = ThemeStyle.fromKey(p[Keys.THEME_STYLE]),
             dynamicColor = p[Keys.DYNAMIC] ?: false,
+            amoled = p[Keys.AMOLED] ?: false,
             defaultReminderDaysBefore = p[Keys.REMINDER_DAYS] ?: 1,
             backdropTransparency = (p[Keys.BACKDROP] ?: 90).coerceIn(0, 100),
             yandexLogin = p[Keys.CLOUD_LOGIN].orEmpty().trim(),
@@ -115,6 +119,11 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setDynamicColor(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DYNAMIC] = enabled }
+    }
+
+    /** AMOLED: чистый чёрный фон в тёмной теме. */
+    suspend fun setAmoled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AMOLED] = enabled }
     }
 
     suspend fun setBackdropTransparency(value: Int) {

@@ -17,11 +17,13 @@ import ru.platezhi2.app.data.model.AppIcons
 import ru.platezhi2.app.data.model.Card
 import ru.platezhi2.app.data.model.Payment
 import ru.platezhi2.app.data.model.Recurrence
+import ru.platezhi2.app.data.sync.ChangeEntry
 import ru.platezhi2.app.reminders.Reminders
 import java.time.LocalDate
 
 data class EditState(
     val id: Long = 0L,
+    val uid: String = "",
     val title: String = "",
     val amountText: String = "",
     val dueDay: Int = LocalDate.now().dayOfMonth,
@@ -92,6 +94,31 @@ class PaymentEditViewModel(
         }
     }
 
+    /**
+     * Подтягивает логотип бренда по названию платежа.
+     *
+     * Сначала ищет в локальном наборе, затем в сети. Если ничего не найдено —
+     * сообщает об этом, а прежний значок не трогает.
+     */
+    fun fetchBrandLogo() {
+        val title = _state.value.title.trim()
+        if (title.isEmpty()) {
+            _state.update { it.copy(iconMessage = "Сначала введите название платежа") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(iconBusy = true, iconMessage = null) }
+            val path = container.iconRepository.resolve(title)
+            _state.update {
+                it.copy(
+                    iconBusy = false,
+                    imagePath = path ?: it.imagePath,
+                    iconMessage = if (path == null) "Логотип не найден — вставьте картинку из файла" else "Логотип обновлён",
+                )
+            }
+        }
+    }
+
     // ---- Оплаты ----
 
     fun addPayment(amountMinor: Long, paidAtEpochDay: Long) {
@@ -133,8 +160,15 @@ class PaymentEditViewModel(
         val card = s.toCard()
         viewModelScope.launch {
             val newId = container.paymentRepository.saveCard(card)
-            val saved = card.copy(id = if (newId != 0L) newId else s.id)
+            val saved = card.copy(id = if (newId != 0L) newId else s.id, uid = card.uid)
             val history = if (saved.id != 0L) container.paymentRepository.getPaymentsFor(saved.id) else emptyList()
+            container.changeLog.append(
+                action = if (s.id == 0L) ChangeEntry.Action.ADDED else ChangeEntry.Action.CHANGED,
+                title = saved.title,
+                detail = if (s.id == 0L) "карточка создана" else "карточка изменена",
+                deviceName = container.deviceId.name(),
+                cardUid = saved.uid.ifBlank { null },
+            )
             if (saved.reminderEnabled) {
                 Reminders.schedule(container.appContext, saved, history)
             } else {
@@ -162,6 +196,7 @@ class PaymentEditViewModel(
 
     private fun EditState.toCard(): Card = Card(
         id = id,
+        uid = uid,
         title = title.trim().ifBlank { "Без названия" },
         amountMinor = Format.parseAmountToMinor(amountText) ?: 0L,
         dueDay = dueDay,
@@ -179,6 +214,7 @@ class PaymentEditViewModel(
 
     private fun EditState.fromCard(card: Card): EditState = copy(
         id = card.id,
+        uid = card.uid,
         title = card.title,
         amountText = Format.amountInput(card.amountMinor),
         dueDay = card.dueDay,

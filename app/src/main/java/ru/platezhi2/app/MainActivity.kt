@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
                 themeMode = settings.themeMode,
                 themeStyle = settings.themeStyle,
                 dynamicColor = settings.dynamicColor,
+                amoled = settings.amoled,
             ) {
                 AppRoot(container = container)
             }

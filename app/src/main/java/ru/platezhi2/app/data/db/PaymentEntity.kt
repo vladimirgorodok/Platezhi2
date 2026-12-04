@@ -17,31 +17,42 @@ import ru.platezhi2.app.data.model.Payment
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index("cardId")],
+    indices = [Index("cardId"), Index("uid")],
 )
 data class PaymentEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    /** Устойчивый идентификатор оплаты: нужен для слияния между устройствами. */
+    val uid: String = "",
     val cardId: Long,
     val periodEpochDay: Long,
     val paidAtEpochDay: Long,
     val amountMinor: Long,
     val createdAt: Long,
+    val updatedAt: Long = 0L,
+    /** «Надгробье»: оплата снята, но запись нужна для слияния. */
+    val deleted: Boolean = false,
 )
 
 fun PaymentEntity.toDomain(): Payment = Payment(
     id = id,
+    uid = uid,
     cardId = cardId,
     periodEpochDay = periodEpochDay,
     paidAtEpochDay = paidAtEpochDay,
     amountMinor = amountMinor,
     createdAt = createdAt,
+    updatedAt = updatedAt,
+    deleted = deleted,
 )
 
 fun Payment.toEntity(): PaymentEntity = PaymentEntity(
     id = id,
+    uid = uid,
     cardId = cardId,
     periodEpochDay = periodEpochDay,
     paidAtEpochDay = paidAtEpochDay,
     amountMinor = amountMinor,
     createdAt = createdAt,
+    updatedAt = updatedAt,
+    deleted = deleted,
 )

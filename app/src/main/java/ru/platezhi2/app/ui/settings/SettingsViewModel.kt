@@ -29,6 +29,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.settingsRepository.setDynamicColor(enabled) }
     }
 
+    fun setAmoled(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setAmoled(enabled) }
+    }
+
     fun setBackdropTransparency(value: Int) {
         viewModelScope.launch { container.settingsRepository.setBackdropTransparency(value) }
     }

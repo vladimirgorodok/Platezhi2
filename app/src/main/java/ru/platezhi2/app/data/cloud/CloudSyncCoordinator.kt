@@ -46,7 +46,10 @@ class CloudSyncCoordinator(
         private const val WRITE_DELAY_MS = 8_000L
 
         /** Окно, в котором изменения считаются эхом импорта из облака. */
-        private const val IGNORE_WRITES_MS = 3_000L
+        private const val IGNORE_WRITES_MS = 5_000L
+
+        /** Как часто подтягивать свежую копию, пока приложение открыто. */
+        private const val PULL_INTERVAL_MS = 5 * 60_000L
     }
 
     private val _status = MutableStateFlow(Status())
@@ -80,6 +83,14 @@ class CloudSyncCoordinator(
             }
         }
         scope.launch { syncOnStart() }
+        // Фоновое подтягивание: правки, сделанные на другом устройстве,
+        // появляются без перезапуска приложения.
+        scope.launch {
+            while (true) {
+                delay(PULL_INTERVAL_MS)
+                pullQuietly()
+            }
+        }
     }
 
     /** Вызывается, когда приложение уходит в фон. */
@@ -262,6 +273,24 @@ class CloudSyncCoordinator(
         attempt { pushInternal() }.onFailure { reportFailure(it) }
     }
 
+    /**
+     * Тихая загрузка для фонового обновления.
+     *
+     * Выгружает свои правки первыми, чтобы слияние их не потеряло, и только
+     * потом забирает копию. Если нечего менять — просто подтягивает.
+     */
+    private suspend fun pullQuietly() {
+        val current = settings.settings.first()
+        if (!current.autoSync || !current.cloudConfigured) return
+        if (current.cloudDirty) return
+        val newest = attempt { sync.newestSnapshotName() }.getOrNull() ?: return
+        if (newest == current.cloudLastFileName) {
+            restoreIconsIfChanged(current)
+            return
+        }
+        attempt { pullInternal() }.onFailure { reportFailure(it) }
+    }
+
     private suspend fun pushInternal(): CloudPushResult = mutex.withLock {
         val current = settings.settings.first()
         if (!current.cloudConfigured) throw CloudException("Заполните логин Яндекс и пароль приложения")
@@ -269,8 +298,8 @@ class CloudSyncCoordinator(
     }
 
     private suspend fun pullInternal(): CloudPullResult = mutex.withLock {
-        // Загрузка из облака заменяет все данные, поэтому сначала оставляем
-        // копию на устройстве: из неё всё можно вернуть.
+        // Загрузка сливается с локальными данными, но перед ней всё равно
+        // оставляем копию на устройстве: из неё всё можно вернуть.
         try {
             archive.create()
         } catch (cancelled: CancellationException) {

@@ -16,25 +16,27 @@ import java.util.zip.ZipOutputStream
 
 /** Один значок внутри архива иконок. */
 data class IconEntry(
+    /** Устойчивый идентификатор карточки: основной ключ сопоставления. */
+    val cardUid: String,
     val title: String,
     val fileName: String,
     val bytes: ByteArray,
-    /** Подсказки для сопоставления со платежом: число месяца и сумма. */
+    /** Подсказки для старых архивов: число месяца и сумма. */
     val dueDay: Int = 0,
     val amountMinor: Long = 0L,
 ) {
     override fun equals(other: Any?): Boolean =
-        other is IconEntry && other.title == title && other.fileName == fileName
+        other is IconEntry && other.cardUid == cardUid && other.fileName == fileName
 
-    override fun hashCode(): Int = title.hashCode() * 31 + fileName.hashCode()
+    override fun hashCode(): Int = cardUid.hashCode() * 31 + fileName.hashCode()
 }
 
 /**
  * Отдельный архив с базой значков-картинок.
  *
  * Внутри — zip-файл: `icons.json` со списком значков и сами картинки.
- * Значки сопоставляются с платежами по названию, поэтому архив можно
- * распаковать на другом устройстве даже без файла данных.
+ * Значки сопоставляются по устойчивому идентификатору карточки ([cardUid]),
+ * а для старых архивов — по названию и подсказкам (число месяца, сумма).
  */
 object IconArchive {
 
@@ -47,9 +49,8 @@ object IconArchive {
         withContext(Dispatchers.IO) {
             val collected = ArrayList<Card>()
             val pictures = ArrayList<ByteArray>()
-            repo.getCards().forEach { card ->
-                // Карточку без названия сопоставить не с чем — пропускаем.
-                if (card.title.isBlank()) return@forEach
+            repo.getAllCards().forEach { card ->
+                if (card.deleted) return@forEach
                 val raw = images.readBytes(card.imagePath) ?: return@forEach
                 val bytes = ImageScaling.shrink(raw) ?: raw
                 if (bytes.isEmpty() || bytes.size > MAX_IMAGE_BYTES) return@forEach
@@ -59,13 +60,14 @@ object IconArchive {
             if (collected.isEmpty()) return@withContext null
 
             val manifest = JSONObject().apply {
-                put("version", 1)
+                put("version", 2)
                 put(
                     "icons",
                     JSONArray().apply {
                         collected.forEachIndexed { index, card ->
                             put(
                                 JSONObject().apply {
+                                    put("uid", card.uid)
                                     put("title", card.title)
                                     put("dueDay", card.dueDay)
                                     put("amountMinor", card.amountMinor)
@@ -121,6 +123,7 @@ object IconArchive {
             val file = o.optString("file")
             val data = files[file] ?: continue
             result += IconEntry(
+                cardUid = o.optString("uid"),
                 title = o.optString("title"),
                 fileName = file.substringAfterLast('/'),
                 bytes = data,

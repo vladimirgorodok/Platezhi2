@@ -16,11 +16,17 @@ import ru.platezhi2.app.data.db.toDomain
 import ru.platezhi2.app.data.db.toEntity
 import ru.platezhi2.app.data.model.Card
 import ru.platezhi2.app.data.model.Payment
+import java.util.UUID
 
 /**
  * Репозиторий карточек и оплат.
  *
  * Карточка — шаблон платежа, оплат по ней может быть много.
+ *
+ * У каждой карточки и оплаты есть устойчивый [Card.uid]: он переживает загрузку
+ * из облака и служит ключом слияния между устройствами. Удаление не стирает
+ * запись сразу, а помечает её «надгробьем» ([Card.deleted]) — иначе копия
+ * с другого устройства вернула бы её обратно.
  */
 class PaymentRepository(
     private val db: AppDatabase,
@@ -45,28 +51,95 @@ class PaymentRepository(
     fun observeCards(): Flow<List<Card>> =
         cardDao.observeAll().map { list -> list.map(CardEntity::toDomain) }
 
+    /** Карточки для интерфейса: удалённые не показываем. */
+    suspend fun getCards(): List<Card> = cardDao.getActive().map(CardEntity::toDomain)
+
+    /** Все карточки, включая надгробья: нужно для слияния и полной копии. */
+    suspend fun getAllCards(): List<Card> = cardDao.getAll().map(CardEntity::toDomain)
+
     suspend fun getCard(id: Long): Card? = cardDao.getById(id)?.toDomain()
 
-    suspend fun getCards(): List<Card> = cardDao.getAll().map(CardEntity::toDomain)
+    suspend fun getCardByUid(uid: String): Card? =
+        cardDao.getByUid(uid)?.toDomain()
 
     suspend fun saveCard(card: Card): Long {
         val now = System.currentTimeMillis()
         val normalized = card.copy(
+            uid = card.uid.ifBlank { newUid() },
             createdAt = if (card.createdAt == 0L) now else card.createdAt,
             updatedAt = now,
         )
         val entity = normalized.toEntity()
-        // Существующую карточку меняем через UPDATE. Замена строки
-        // (`INSERT OR REPLACE`) каскадно удалила бы все её оплаты.
+        var id = 0L
+        if (card.id != 0L && cardDao.update(entity) > 0) {
+            id = card.id
+        } else if (normalized.uid.isNotBlank()) {
+            // Той же карточкой может быть строка с тем же uid: нашли — обновляем.
+            val existing = cardDao.getByUid(normalized.uid)
+            if (existing != null) {
+                cardDao.update(entity.copy(id = existing.id))
+                id = existing.id
+            } else {
+                id = cardDao.insert(entity.copy(id = 0L))
+            }
+        } else {
+            id = cardDao.insert(entity.copy(id = 0L))
+        }
         notifyChanged()
-        if (card.id != 0L && cardDao.update(entity) > 0) return card.id
-        return cardDao.insert(entity.copy(id = 0L))
+        return id
     }
 
+    /** Помечает карточку удалённой («надгробье») — запись нужна слиянию. */
     suspend fun deleteCard(card: Card) {
-        // Оплаты удаляются каскадно вместе с карточкой.
-        cardDao.delete(card.toEntity())
+        val now = System.currentTimeMillis()
+        cardDao.getById(card.id)?.let { row ->
+            cardDao.update(row.copy(deleted = true, updatedAt = now))
+        }
+        // Оплаты удалённой карточки тоже помечаем: иначе они вернутся с копией.
+        paymentDao.getForCard(card.id).forEach { payment ->
+            paymentDao.update(payment.copy(deleted = true, updatedAt = now))
+        }
         notifyChanged()
+    }
+
+    /**
+     * Записывает карточку, сохраняя её время изменения.
+     *
+     * Используется применением слияния: там нельзя переставлять updatedAt на
+     * «сейчас», иначе результат слияния перестанет быть устойчивым.
+     */
+    suspend fun upsertCard(card: Card): Long {
+        val normalized = card.copy(uid = card.uid.ifBlank { newUid() })
+        val entity = normalized.toEntity()
+        val id = if (normalized.id != 0L && cardDao.update(entity) > 0) {
+            normalized.id
+        } else {
+            val existing = cardDao.getByUid(normalized.uid)
+            if (existing != null) {
+                cardDao.update(entity.copy(id = existing.id))
+                existing.id
+            } else {
+                cardDao.insert(entity.copy(id = 0L))
+            }
+        }
+        return id
+    }
+
+    /** Записывает оплату, сохраняя её время изменения (для применения слияния). */
+    suspend fun upsertPayment(payment: Payment): Long {
+        val normalized = payment.copy(uid = payment.uid.ifBlank { newUid() })
+        val entity = normalized.toEntity()
+        return if (normalized.id != 0L && paymentDao.update(entity) > 0) {
+            normalized.id
+        } else {
+            val existing = paymentDao.getByUid(normalized.uid)
+            if (existing != null) {
+                paymentDao.update(entity.copy(id = existing.id))
+                existing.id
+            } else {
+                paymentDao.insert(entity.copy(id = 0L))
+            }
+        }
     }
 
     // ---- Оплаты ----
@@ -77,14 +150,22 @@ class PaymentRepository(
     fun observePaymentsFor(cardId: Long): Flow<List<Payment>> =
         paymentDao.observeForCard(cardId).map { list -> list.map(PaymentEntity::toDomain) }
 
-    suspend fun getPayments(): List<Payment> = paymentDao.getAll().map(PaymentEntity::toDomain)
+    /** Оплаты для интерфейса: снятые не показываем. */
+    suspend fun getPayments(): List<Payment> = paymentDao.getActive().map(PaymentEntity::toDomain)
+
+    /** Все оплаты, включая надгробья: нужно для слияния и полной копии. */
+    suspend fun getAllPayments(): List<Payment> = paymentDao.getAll().map(PaymentEntity::toDomain)
 
     suspend fun getPaymentsFor(cardId: Long): List<Payment> =
         paymentDao.getForCard(cardId).map(PaymentEntity::toDomain)
 
     suspend fun addPayment(payment: Payment): Long {
         val now = System.currentTimeMillis()
-        val normalized = payment.copy(createdAt = if (payment.createdAt == 0L) now else payment.createdAt)
+        val normalized = payment.copy(
+            uid = payment.uid.ifBlank { newUid() },
+            createdAt = if (payment.createdAt == 0L) now else payment.createdAt,
+            updatedAt = now,
+        )
         val id = paymentDao.insert(normalized.toEntity())
         notifyChanged()
         return id
@@ -93,27 +174,44 @@ class PaymentRepository(
     /** Создаёт оплату или обновляет уже существующую (дата и сумма в строке платежа). */
     suspend fun savePayment(payment: Payment): Long {
         val now = System.currentTimeMillis()
-        val normalized = payment.copy(createdAt = if (payment.createdAt == 0L) now else payment.createdAt)
-        if (normalized.id != 0L && paymentDao.update(normalized.toEntity()) > 0) {
-            notifyChanged()
-            return normalized.id
+        val normalized = payment.copy(
+            uid = payment.uid.ifBlank { newUid() },
+            createdAt = if (payment.createdAt == 0L) now else payment.createdAt,
+            updatedAt = now,
+        )
+        val entity = normalized.toEntity()
+        val id = if (normalized.id != 0L && paymentDao.update(entity) > 0) {
+            normalized.id
+        } else if (normalized.uid.isNotBlank() && paymentDao.getByUid(normalized.uid) != null) {
+            val existing = paymentDao.getByUid(normalized.uid)!!
+            paymentDao.update(entity.copy(id = existing.id))
+            existing.id
+        } else {
+            paymentDao.insert(entity.copy(id = 0L))
         }
-        val id = paymentDao.insert(normalized.copy(id = 0L).toEntity())
         notifyChanged()
         return id
     }
 
+    /** Снимает оплату — «надгробье», чтобы удаление дожило до слияния. */
     suspend fun deletePayment(payment: Payment) {
-        paymentDao.delete(payment.toEntity())
+        val now = System.currentTimeMillis()
+        val existing = if (payment.id != 0L) payment.toEntity() else paymentDao.getByUid(payment.uid)
+        if (existing != null) {
+            paymentDao.update(existing.copy(deleted = true, updatedAt = now))
+        }
         notifyChanged()
     }
 
     suspend fun deletePaymentForPeriod(cardId: Long, periodEpochDay: Long) {
-        paymentDao.deleteForPeriod(cardId, periodEpochDay)
+        val now = System.currentTimeMillis()
+        paymentDao.getForCard(cardId)
+            .filter { it.periodEpochDay == periodEpochDay }
+            .forEach { paymentDao.update(it.copy(deleted = true, updatedAt = now)) }
         notifyChanged()
     }
 
-    // ---- Массовые операции (импорт) ----
+    // ---- Массовые операции (импорт и слияние) ----
 
     /**
      * Полностью заменяет данные одной транзакцией.
@@ -151,8 +249,9 @@ class PaymentRepository(
             cards.map { card ->
                 card.copy(
                     id = 0L,
+                    uid = card.uid.ifBlank { newUid() },
                     createdAt = if (card.createdAt == 0L) now else card.createdAt,
-                    updatedAt = now,
+                    updatedAt = if (card.updatedAt == 0L) now else card.updatedAt,
                 ).toEntity()
             }
         )
@@ -162,8 +261,17 @@ class PaymentRepository(
         val now = System.currentTimeMillis()
         paymentDao.insertAll(
             payments.map { payment ->
-                payment.copy(id = 0L, createdAt = if (payment.createdAt == 0L) now else payment.createdAt).toEntity()
+                payment.copy(
+                    id = 0L,
+                    uid = payment.uid.ifBlank { newUid() },
+                    createdAt = if (payment.createdAt == 0L) now else payment.createdAt,
+                    updatedAt = if (payment.updatedAt == 0L) now else payment.updatedAt,
+                ).toEntity()
             }
         )
+    }
+
+    companion object {
+        fun newUid(): String = UUID.randomUUID().toString().replace("-", "").take(16)
     }
 }

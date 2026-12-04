@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Опасно для данных: ошибки прав доступа должны ронять сборку. -->
+    <issue id="MissingPermission" severity="error" />
+    <issue id="ScheduleExactAlarm" severity="warning" />
+    <issue id="ObsoleteSdkInt" severity="warning" />
+    <issue id="HardcodedText" severity="ignore" />
+    <issue id="AutoMirroredConstants" severity="warning" />
+    <issue id="UnusedResources" severity="warning" />
+</lint>

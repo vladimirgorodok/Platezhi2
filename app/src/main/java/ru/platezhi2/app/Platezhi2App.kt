@@ -14,5 +14,7 @@ class Platezhi2App : Application() {
         container = AppContainer(this)
         Reminders.ensureChannel(this)
         container.cloudCoordinator.start()
+        container.rescheduleRemindersInBackground()
+        container.cleanupIconsInBackground()
     }
 }

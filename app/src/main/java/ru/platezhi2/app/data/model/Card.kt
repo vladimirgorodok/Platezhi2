@@ -10,6 +10,8 @@ package ru.platezhi2.app.data.model
  */
 data class Card(
     val id: Long = 0L,
+    /** Устойчивый идентификатор для синхронизации между устройствами. */
+    val uid: String = "",
     val title: String = "",
     val amountMinor: Long = 0L,
     val dueDay: Int = 1,
@@ -24,4 +26,6 @@ data class Card(
     val reminderMinute: Int = 0,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
+    /** Карточка удалена; запись остаётся «надгробьем» для слияния. */
+    val deleted: Boolean = false,
 )

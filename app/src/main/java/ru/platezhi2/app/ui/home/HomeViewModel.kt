@@ -5,15 +5,18 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ru.platezhi2.app.core.AppContainer
 import ru.platezhi2.app.core.DueDates
 import ru.platezhi2.app.core.DueInfo
+import ru.platezhi2.app.core.Format
 import ru.platezhi2.app.data.model.Card
 import ru.platezhi2.app.data.model.Payment
 import ru.platezhi2.app.data.model.Recurrence
+import ru.platezhi2.app.data.sync.ChangeEntry
 import ru.platezhi2.app.reminders.Reminders
 import java.time.LocalDate
 import java.time.YearMonth
@@ -36,6 +39,8 @@ data class HomeState(
     val overdueCount: Int = 0,
     /** Прозрачность иконки-подложки строки, проценты (из настроек). */
     val backdropTransparency: Int = 90,
+    /** Данные загружены: до этого пустой список не показываем, чтобы не мигало. */
+    val loaded: Boolean = false,
 ) {
     val isCurrentMonth: Boolean get() = month == YearMonth.now()
 }
@@ -44,6 +49,20 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Выбранный месяц для фильтра и агрегации в верхнем поле. */
     private val selectedMonth = MutableStateFlow(YearMonth.now())
+
+    private val _conflictCount = MutableStateFlow(0)
+
+    /** Сколько конфликтов слияния ждёт решения. */
+    val conflictCount: StateFlow<Int> = _conflictCount.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            // Перечитываем после каждого изменения данных: слияние могло добавить новые.
+            container.paymentRepository.changes.collect {
+                _conflictCount.value = container.conflictStore.read().size
+            }
+        }
+    }
 
     val state: StateFlow<HomeState> = combine(
         container.paymentRepository.observeCards(),
@@ -116,6 +135,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             unpaidCount = unpaid.size,
             overdueCount = unpaid.count { it.due.overdue },
             backdropTransparency = backdropTransparency,
+            loaded = true,
         )
     }
 
@@ -139,6 +159,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             repo.savePayment(
                 Payment(
                     id = existing?.id ?: 0L,
+                    uid = existing?.uid ?: "",
                     cardId = row.card.id,
                     periodEpochDay = row.due.date.toEpochDay(),
                     paidAtEpochDay = paidAtEpochDay,
@@ -146,7 +167,20 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     createdAt = existing?.createdAt ?: 0L,
                 )
             )
-            Reminders.cancel(container.appContext, row.card)
+            container.changeLog.append(
+                action = ChangeEntry.Action.PAID,
+                title = row.card.title,
+                detail = "оплачено за ${Format.dayMonth(row.due.date)}",
+                deviceName = container.deviceId.name(),
+                cardUid = row.card.uid.ifBlank { null },
+            )
+            // Оплата закрывает текущий период — напоминание нужно перенести
+            // на следующий неоплаченный, а не выключать совсем.
+            Reminders.schedule(
+                container.appContext,
+                row.card,
+                repo.getPaymentsFor(row.card.id),
+            )
         }
     }
 
@@ -162,6 +196,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             } else {
                 repo.deletePaymentForPeriod(row.card.id, row.due.date.toEpochDay())
             }
+            container.changeLog.append(
+                action = ChangeEntry.Action.UNPAID,
+                title = row.card.title,
+                detail = "оплата снята за ${Format.dayMonth(row.due.date)}",
+                deviceName = container.deviceId.name(),
+                cardUid = row.card.uid.ifBlank { null },
+            )
             Reminders.schedule(
                 container.appContext,
                 row.card,
@@ -173,7 +214,25 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun delete(card: Card) {
         viewModelScope.launch {
             Reminders.cancel(container.appContext, card)
+            container.changeLog.append(
+                action = ChangeEntry.Action.DELETED,
+                title = card.title,
+                detail = "карточка удалена",
+                deviceName = container.deviceId.name(),
+                cardUid = card.uid.ifBlank { null },
+            )
             container.paymentRepository.deleteCard(card)
+        }
+    }
+
+    /** Пересчитать все напоминания — вызывается при старте приложения. */
+    fun rescheduleReminders() {
+        viewModelScope.launch {
+            Reminders.rescheduleAll(
+                container.appContext,
+                container.paymentRepository.getCards(),
+                container.paymentRepository.getPayments(),
+            )
         }
     }
 }

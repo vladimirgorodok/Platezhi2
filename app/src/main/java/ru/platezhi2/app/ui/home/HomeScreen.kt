@@ -49,6 +49,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ru.platezhi2.app.core.Format
 import ru.platezhi2.app.ui.AppViewModelProvider
+import ru.platezhi2.app.ui.adapt.contentSidePadding
 import ru.platezhi2.app.ui.adapt.isWideScreen
 import ru.platezhi2.app.ui.components.PaymentBackdrop
 import ru.platezhi2.app.ui.components.PaymentIcon
@@ -79,19 +81,21 @@ fun HomeScreen(
     onEditPayment: (Long) -> Unit,
     onOpenData: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenConflicts: () -> Unit = {},
     viewModel: HomeViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     val state by viewModel.state.collectAsState()
     val palette = LocalAppPalette.current
+    val conflictCount by viewModel.conflictCount.collectAsState()
     val overdue = state.rows.filter { !it.due.paid && it.due.overdue }.sortedBy { it.due.date }
     val upcoming = state.rows.filter { !it.due.paid && !it.due.overdue }.sortedBy { it.due.date }
     val paidRows = state.rows.filter { it.due.paid }
         .sortedByDescending { it.periodPayment?.paidAtEpochDay ?: it.due.date.toEpochDay() }
 
     // Раскрытая строка платежа: дата и сумма оплаты.
-    var expandedCardId by remember { mutableStateOf<Long?>(null) }
-    var editPaidAt by remember { mutableStateOf(LocalDate.now().toEpochDay()) }
-    var editAmount by remember { mutableStateOf("") }
+    var expandedCardId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editPaidAt by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
+    var editAmount by rememberSaveable { mutableStateOf("") }
 
     val renderRow: @Composable (CardRow) -> Unit = { row ->
         PaymentRow(
@@ -155,6 +159,9 @@ fun HomeScreen(
     ) { padding ->
         // Строки списка одинаковы в обычном и в альбомном виде.
         val rowsContent: LazyListScope.() -> Unit = {
+            if (conflictCount > 0) {
+                item { ConflictBanner(count = conflictCount, onClick = onOpenConflicts) }
+            }
             if (state.rows.isEmpty()) {
                 item { EmptyMonth(isCurrentMonth = state.isCurrentMonth) }
             }
@@ -213,7 +220,7 @@ fun HomeScreen(
                         .fillMaxHeight(),
                     contentPadding = PaddingValues(
                         start = 10.dp,
-                        end = 16.dp,
+                        end = contentSidePadding(),
                         top = 4.dp,
                         bottom = 32.dp,
                     ),
@@ -227,7 +234,12 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                contentPadding = PaddingValues(
+                    start = contentSidePadding(),
+                    end = contentSidePadding(),
+                    top = 4.dp,
+                    bottom = 32.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item { banner() }
@@ -393,6 +405,41 @@ private fun SectionHeader(title: String, accent: Color) {
     }
 }
 
+/** Предупреждение о карточках, которые менялись на двух устройствах сразу. */
+@Composable
+private fun ConflictBanner(count: Int, onClick: () -> Unit) {
+    val palette = LocalAppPalette.current
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.danger.copy(alpha = 0.12f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Требует внимания: $count",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.danger,
+                )
+                Text(
+                    text = "Платёж менялся на двух устройствах. Нажмите, чтобы выбрать вариант.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun PaymentRow(
     row: CardRow,
@@ -456,6 +503,16 @@ private fun PaymentRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (card.note.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = card.note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = card.recurrence.title,

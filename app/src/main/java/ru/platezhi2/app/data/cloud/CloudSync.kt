@@ -26,11 +26,13 @@ data class CloudPushResult(
  * Обмен данными с Яндекс Диском.
  *
  * В облачную папку пишутся два архива:
- *  - `platezhi2-<дата_время>.json` — платежи и оплаты (значки внутри);
+ *  - `platezhi2-<дата_время>.json` — платежи и оплаты (значки отдельным архивом);
  *  - `platezhi2-icons-<дата_время>.zip` — отдельная база значков-картинок,
  *    чтобы значки можно было подтянуть на другом устройстве.
  *
- * Хранятся последние [SettingsRepository] копии каждого архива, более старые удаляются.
+ * Загрузка не заменяет данные целиком: она сливает копию с локальными записями
+ * по времени изменения ([TransferManager.mergeFromText]). Так правка на одном
+ * устройстве не пропадает после обмена с другим.
  */
 class CloudSync(
     private val settings: SettingsRepository,
@@ -90,13 +92,11 @@ class CloudSync(
     suspend fun listIconArchives(folder: String? = null): List<RemoteEntry> =
         iconArchivesIn(clientFromSettings(), folder?.let(::normalizeCloudFolder) ?: folder())
 
-    /** Копии платежей в папке. Ошибку сети не скрываем: о ней нужно сказать пользователю. */
     private suspend fun snapshotsIn(client: YandexDiskClient, folder: String): List<RemoteEntry> =
         client.list(folder)
             .filter { !it.isDirectory && it.name.startsWith(PREFIX) && it.name.endsWith(SUFFIX, true) }
             .sortedByDescending { it.name }
 
-    /** Архивы значков в папке. */
     private suspend fun iconArchivesIn(client: YandexDiskClient, folder: String): List<RemoteEntry> =
         client.list(folder)
             .filter { !it.isDirectory && it.name.startsWith(ICON_PREFIX) && it.name.endsWith(ICON_SUFFIX, true) }
@@ -129,7 +129,6 @@ class CloudSync(
             null
         }
 
-        // Чистка старых копий не должна считаться ошибкой выгрузки.
         val keep = current.cloudKeepCopies.coerceIn(1, 50)
         runCatching { snapshotsIn(client, target).drop(keep).forEach { client.delete(it.path) } }
         runCatching { iconArchivesIn(client, target).drop(keep).forEach { client.delete(it.path) } }
@@ -175,7 +174,6 @@ class CloudSync(
             val remoteSize = runCatching { client.remoteSize(path) }.getOrNull()
             if (remoteSize == bytes.size.toLong()) return
         }
-        // Вторая попытка: если и она не удастся, ошибка уйдёт наверх.
         client.upload(path, bytes)
     }
 
@@ -183,7 +181,10 @@ class CloudSync(
     // Загрузка
     // ------------------------------------------------------------------
 
-    /** Загружает свежую копию платежей и подтягивает значки из архива. */
+    /**
+     * Загружает свежую копию платежей и сливает её с локальными данными.
+     * Значки подтягиваются из отдельного архива.
+     */
     suspend fun pull(): CloudPullResult {
         val current = settings.settings.first()
         val target = normalizeCloudFolder(current.cloudFolder)
@@ -192,7 +193,7 @@ class CloudSync(
         val newest = snapshotsIn(client, target).firstOrNull()
             ?: throw CloudException("В папке «$target» нет файлов синхронизации")
         val bytes = client.download(newest.path)
-        val count = transfer.importFromText(bytes.toString(Charsets.UTF_8), replaceAll = true)
+        val merged = transfer.mergeFromText(bytes.toString(Charsets.UTF_8))
 
         // Значки: подтягиваем из архива значков — для тех платежей, где картинки нет.
         val icons = try {
@@ -204,7 +205,7 @@ class CloudSync(
         }
 
         settings.setCloudSynced(newest.name, System.currentTimeMillis())
-        return CloudPullResult(newest.name, count, icons)
+        return CloudPullResult(newest.name, merged.cards, icons)
     }
 
     /** Восстанавливает значки из свежего архива. Возвращает число подтянутых картинок. */
@@ -229,18 +230,22 @@ class CloudSync(
         val entries = IconArchive.parse(client.download(archive.path))
         if (entries.isEmpty()) return 0
 
-        val byTitle = entries.filter { it.title.isNotBlank() }
+        // Основной ключ — устойчивый идентификатор карточки. Старые архивы
+        // без uid сопоставляем по названию и подсказкам.
+        val byUid = entries.filter { it.cardUid.isNotBlank() }.associateBy { it.cardUid }
+        val byTitle = entries.filter { it.cardUid.isBlank() && it.title.isNotBlank() }
             .groupBy { it.title.trim().lowercase(Locale.ROOT) }
         var restored = 0
-        repo.getCards().forEach { card ->
-            val key = card.title.trim().lowercase(Locale.ROOT)
-            if (key.isEmpty()) return@forEach
+        repo.getAllCards().forEach { card ->
+            if (card.deleted) return@forEach
             if (onlyMissing && images.exists(card.imagePath)) return@forEach
-            val candidates = byTitle[key] ?: return@forEach
-            // Названия совпали — уточняем по числу месяца и сумме.
-            val entry = candidates.firstOrNull {
-                it.dueDay == card.dueDay && it.amountMinor == card.amountMinor
-            } ?: candidates.first()
+            val entry = byUid[card.uid] ?: run {
+                val key = card.title.trim().lowercase(Locale.ROOT)
+                if (key.isEmpty()) return@forEach
+                val candidates = byTitle[key] ?: return@forEach
+                candidates.firstOrNull { it.dueDay == card.dueDay && it.amountMinor == card.amountMinor }
+                    ?: candidates.first()
+            }
             val path = images.saveBytes(entry.bytes) ?: return@forEach
             repo.saveCard(card.copy(imagePath = path))
             restored++
@@ -251,7 +256,7 @@ class CloudSync(
     }
 
     /** Есть ли на устройстве платежи без картинки. */
-    suspend fun hasMissingIcons(): Boolean = repo.getCards().any { !images.exists(it.imagePath) }
+    suspend fun hasMissingIcons(): Boolean = repo.getAllCards().any { !images.exists(it.imagePath) }
 
     /** Имя самой свежей копии платежей (null — копий нет). */
     suspend fun newestSnapshotName(): String? = listSnapshots().firstOrNull()?.name

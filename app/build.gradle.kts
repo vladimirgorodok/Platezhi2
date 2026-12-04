@@ -17,8 +17,8 @@ android {
         applicationId = "ru.platezhi2.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "1.17"
+        versionCode = 18
+        versionName = "1.18"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -55,6 +55,13 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    lint {
+        // Ошибки, которые могут привести к потере данных, роняют сборку.
+        lintConfig = file("lint.xml")
+        abortOnError = true
+        checkReleaseBuilds = false
     }
 
     packaging {

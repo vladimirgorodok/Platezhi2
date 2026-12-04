@@ -47,4 +47,28 @@ class ImageStore(private val context: Context) {
     suspend fun exists(path: String?): Boolean = withContext(Dispatchers.IO) {
         !path.isNullOrBlank() && File(path).isFile
     }
+
+    /** Удаляет файл значка. Соседние файлы не трогает. */
+    suspend fun delete(path: String?): Unit = withContext(Dispatchers.IO) {
+        if (path.isNullOrBlank()) return@withContext
+        runCatching { File(path).delete() }
+    }
+
+    /**
+     * Убирает файлы значков, на которые больше никто не ссылается.
+     *
+     * Без этого каждый импорт и каждая замена значка оставляли бы мусор в памяти
+     * телефона. [usedPaths] — пути, которые сейчас нужны.
+     */
+    suspend fun cleanup(usedPaths: Set<String>): Int = withContext(Dispatchers.IO) {
+        var removed = 0
+        runCatching {
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && file.absolutePath !in usedPaths) {
+                    if (file.delete()) removed++
+                }
+            }
+        }
+        removed
+    }
 }

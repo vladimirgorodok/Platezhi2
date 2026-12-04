@@ -6,6 +6,8 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import ru.platezhi2.app.Platezhi2App
+import ru.platezhi2.app.ui.changes.ChangeLogViewModel
+import ru.platezhi2.app.ui.conflicts.ConflictsViewModel
 import ru.platezhi2.app.ui.data.CloudFolderViewModel
 import ru.platezhi2.app.ui.data.DataViewModel
 import ru.platezhi2.app.ui.edit.PaymentEditViewModel
@@ -20,6 +22,8 @@ object AppViewModelProvider {
         initializer { PaymentEditViewModel(app().container, createSavedStateHandle()) }
         initializer { DataViewModel(app().container) }
         initializer { CloudFolderViewModel(app().container) }
+        initializer { ChangeLogViewModel(app().container) }
+        initializer { ConflictsViewModel(app().container) }
         initializer { SettingsViewModel(app().container) }
     }
 }
