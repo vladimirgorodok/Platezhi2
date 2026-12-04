@@ -1,0 +1,83 @@
+name: Release APK
+
+# Сборка подписанного релизного APK по тегу v* и публикация в GitHub Release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Тег релиза (например, v1.18)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Установить JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Подготовить Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Установить нужные пакеты SDK
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Права на gradlew
+        run: chmod +x ./gradlew
+
+      - name: Кэш Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Юнит-тесты
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      # Ключ подписи лежит в секретах репозитория: так обновления всегда
+      # подписываются одним и тем же ключом, даже если файл потеряется локально.
+      - name: Восстановить ключ подписи
+        env:
+          KEYSTORE_B64: ${{ secrets.PLATEZHI2_KEYSTORE_B64 }}
+          STORE_PASS: ${{ secrets.PLATEZHI2_STORE_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/platezhi2-release.jks"
+          echo "PLATEZHI2_STORE_FILE=$RUNNER_TEMP/platezhi2-release.jks" >> "$GITHUB_ENV"
+          echo "PLATEZHI2_STORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+          echo "PLATEZHI2_KEY_ALIAS=platezhi2" >> "$GITHUB_ENV"
+          echo "PLATEZHI2_KEY_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+
+      - name: Собрать release APK
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Подготовить файл релиза
+        id: apk
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          NAME="Platezhi2-$TAG.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$NAME"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          sha256sum "$NAME" > "$NAME.sha256"
+
+      - name: Опубликовать релиз
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.apk.outputs.tag }}
+          files: |
+            ${{ steps.apk.outputs.name }}
+            ${{ steps.apk.outputs.name }}.sha256
+          generate_release_notes: true
