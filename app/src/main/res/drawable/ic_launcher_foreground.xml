@@ -5,37 +5,13 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-
-    <!-- Карта с цветной полосой и галочкой (в безопасной зоне) -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M34,39 h40 a9,9 0 0 1 9,9 v24 a9,9 0 0 1 -9,9 h-40 a9,9 0 0 1 -9,-9 v-24 a9,9 0 0 1 9,-9 z" />
-
-    <path android:pathData="M25,48 h58 v7 h-58 z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="25"
-                android:startY="48"
-                android:endX="83"
-                android:endY="55">
-                <item android:offset="0" android:color="#FF7C5CFF" />
-                <item android:offset="1" android:color="#FF2EE6C4" />
-            </gradient>
-        </aapt:attr>
+    <!-- Платёжная карта с подтверждённой операцией -->
+    <path android:fillColor="#FFF8FCFF"
+        android:pathData="M31,36 h46 a10,10 0 0 1 10,10 v29 a10,10 0 0 1 -10,10 h-46 a10,10 0 0 1 -10,-10 v-29 a10,10 0 0 1 10,-10 z" />
+    <path android:pathData="M21,48 h66 v8 h-66 z">
+        <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="21" android:startY="48" android:endX="87" android:endY="56"><item android:offset="0" android:color="#FF4E56E8" /><item android:offset="1" android:color="#FF16D5C2" /></gradient></aapt:attr>
     </path>
-
-    <!-- Галочка -->
-    <path
-        android:fillColor="#FF00B894"
-        android:pathData="M42,60 l6,6 l14,-14 l5,5 l-19,19 l-11,-11 z" />
-
-    <!-- Монетка -->
-    <path
-        android:fillColor="#FFFFB020"
-        android:pathData="M78,41 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
-    <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8"
-        android:pathData="M78,41 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+    <path android:fillColor="#FF08A987" android:pathData="M38,66 l8,8 l18,-19 l6,6 l-24,25 l-14,-14 z" />
+    <path android:fillColor="#FFFFB83D" android:pathData="M78,39 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:fillColor="#00000000" android:pathData="M78,39 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
 </vector>
